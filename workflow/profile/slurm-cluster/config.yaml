@@ -3,7 +3,7 @@ jobs: 25
 slurm_account:
 default-resources:
   mem_mb: 6000
-  slurm_partition: general
+  slurm_partition: small
   cpus_per_task: 1
 set-threads:
   filter_multimapper: 2
