@@ -30,25 +30,26 @@ def test_an_unrecognised_label_is_named_in_the_error():
         sprinzl_utils._label_sort_key("ins3")
 
 
-def test_sprinx_conversion_normalizes_case_and_indexing(tmp_path):
-    """0-based indices and lowercase insertion codes are written by sprinx.
-    1-based seq_pos and 17A/20B are expected downstream. An 'e' label is left
-    alone. Only a labelled position gets a row."""
+def test_sprinx_conversion_keeps_labels_and_shifts_indexing(tmp_path):
+    """sprinx writes 0-based indices. The rules downstream read a 1-based
+    seq_pos. Every label passes unchanged, including the lowercase i of an
+    intron label. Only a labelled position gets a row."""
     src, out = tmp_path / "sprinx.tsv", tmp_path / "seq_to_sprinzl.tsv"
     with open(src, "w", newline="") as fh:
         w = csv.writer(fh, delimiter="\t", lineterminator="\n")
         w.writerow(["seq_id", "seq_index", "nucleotide", "sprinzl_position"])
         w.writerows([["tRNA-Ala", 0, "G", "17"],
-                     ["tRNA-Ala", 1, "A", "17a"],
-                     ["tRNA-Ala", 2, "C", "20b"],
+                     ["tRNA-Ala", 1, "A", "17A"],
+                     ["tRNA-Ala", 2, "C", "20B"],
                      ["tRNA-Ala", 3, "U", "e11"],
-                     ["tRNA-Ala", 4, "G", ""]])
+                     ["tRNA-Ala", 4, "U", "37iA"],
+                     ["tRNA-Ala", 5, "G", ""]])
 
     sprinzl_utils.sprinx_to_seq_to_sprinzl.callback(str(src), str(out))
 
     with open(out) as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
-    assert {r["sprinzl"] for r in rows} == {"17", "17A", "20B", "e11"}
+    assert {r["sprinzl"] for r in rows} == {"17", "17A", "20B", "e11", "37iA"}
     assert next(r["seq_pos"] for r in rows if r["sprinzl"] == "17") == "1"
 
 

@@ -100,10 +100,6 @@ def sprinx_to_seq_to_sprinzl(sprinx_tsv, output):
             seq_id = row["seq_id"]
             if seq_id not in by_id:
                 order.append(seq_id)
-            # qutrna2 convention: 17A/20A/20B, not 17a/20a/20b; variable-arm
-            # 'e' labels (e11, e21, ...) keep their lowercase 'e'.
-            if not label.startswith(("e", "E")):
-                label = label.upper()
             by_id[seq_id][label] = int(row["seq_index"]) + 1   # 1-indexed seq_pos
             labels.add(label)
 
@@ -218,11 +214,11 @@ def consensus_labels(labels, stk, output):
         elif s == ".":
             aln_labels.append("-")
         else:
-            raise Exception(f"Unsupported secondary structure: {s}")
+            raise ValueError(f"Unsupported secondary structure: {s}")
     try:
         assert len(aln_labels) == len(ss)
     except AssertionError:
-        raise Exception("Mismatch of Sprinzl labels and secondary structure consensus alignment!")
+        raise ValueError("Mismatch of Sprinzl labels and secondary structure consensus alignment!")
 
     with open(output, "w") as f:
         f.write("aln_pos\tss\tlabel\n")
