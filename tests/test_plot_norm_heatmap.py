@@ -76,6 +76,27 @@ def test_block_label_is_the_range_of_the_higher_bar():
         assert high == max(reads[trna] for trna in block)
 
 
+def test_min_score_shrinks_tiles_at_or_below_it():
+    """With min_score, a position needs FDR below fdr and a score above
+    min_score. Without it, FDR alone decides."""
+    table = pd.DataFrame({"start": [0, 1, 2, 3],
+                          "perm_mismatch_score_minus_max_null": [1., 5., 5., 9.],
+                          "perm_mismatch_fdr": [.01, .01, .2, .01],
+                          "bases11": "10,0,0,0", "deletions11": 0,
+                          "bases21": "10,0,0,0", "deletions21": 0})
+    columns = ["perm_mismatch_score_minus_max_null"]
+    assert heatmap.scored(table, .05, columns).called.tolist() == [
+        True, True, False, True]
+    assert heatmap.scored(table, .05, columns, 5).called.tolist() == [
+        False, False, False, True]
+
+
+def test_size_labels_name_both_conditions_with_min_score():
+    assert heatmap.size_labels(.05) == ("FDR >= 0.05", "FDR < 0.05")
+    assert heatmap.size_labels(.05, 8.5) == (
+        "FDR >= 0.05 or score <= 8.5", "FDR < 0.05 and score > 8.5")
+
+
 def test_gap_row_precedes_every_label_but_the_first():
     """layout(gap=1) puts one empty row before the second block's label."""
     rows, labels = heatmap.layout(GROUPS, gap=1)

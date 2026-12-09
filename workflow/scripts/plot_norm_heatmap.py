@@ -7,9 +7,9 @@ usage:   python plot_norm_heatmap.py WT_KO.perm.tsv --out heatmap.pdf
 env:     python3 with numpy, pandas, matplotlib
 notes:   tile colour: the sum of the --score_column columns, each the observed
          score minus the highest permutation score. tile size: whether the
-         lowest FDR of those error types is below --fdr. a position outside
-         the tRNA is grey. with --group or --coverage_split, the tRNAs are
-         stacked in labelled blocks
+         lowest FDR of those error types is below --fdr and, with
+         --min_score, the colour score above it. a position outside the tRNA
+         is grey. --group or --coverage_split stack tRNAs in labelled blocks
 """
 import os
 import re
@@ -59,17 +59,22 @@ def coverage(table, condition):
     return bases.groupby(level=0).sum() + deletions
 
 
-def scored(table, fdr, columns):
+def scored(table, fdr, columns, min_score=None):
     """Add the normalized score and whether the position is called.
 
-    columns are perm_<type>_score_minus_max_null names. Raises KeyError for
-    a column the table lacks.
+    A position is called when its lowest FDR is below fdr and, with
+    min_score set, its normalized score is above min_score. columns are
+    perm_<type>_score_minus_max_null names. Raises KeyError for a column the
+    table lacks.
     """
     margins = table[columns]
     # the FDR of a score column is that of the same error type
     rates = table[[SCORE.sub(r"perm_\1_fdr", c) for c in columns]]
+    called = rates.min(axis=1) < fdr
+    if min_score is not None:
+        called &= margins.sum(axis=1) > min_score
     return table.assign(norm_score=margins.sum(axis=1),
-                        called=rates.min(axis=1) < fdr,
+                        called=called,
                         position=table.start + 1,
                         coverage1=coverage(table, 1),
                         coverage2=coverage(table, 2))
@@ -285,7 +290,15 @@ def coverage_bars(bars, spans, table, rows, conditions):
                    handletextpad=.5)
 
 
-def key_band(fig, ax, scale, fdr):
+def size_labels(fdr, min_score=None):
+    """Labels of the small and the large tile."""
+    if min_score is None:
+        return f"FDR >= {fdr}", f"FDR < {fdr}"
+    return (f"FDR >= {fdr} or score <= {min_score:g}",
+            f"FDR < {fdr} and score > {min_score:g}")
+
+
+def key_band(fig, ax, scale, fdr, min_score=None):
     """The score bar and the two tile sizes, centred over the panel."""
     width, height = fig.get_figwidth() * 72, fig.get_figheight() * 72
     box = ax.get_position()
@@ -311,12 +324,11 @@ def key_band(fig, ax, scale, fdr):
          va="center")
     # each key: a square, its label, then a gap set by the label's width
     at = group + SMALL_X
-    for side, sign in ((KEY_SMALL, ">="), (KEY_LARGE, "<")):
+    for side, label in zip((KEY_SMALL, KEY_LARGE), size_labels(fdr, min_score)):
         fig.add_artist(Rectangle(
             spot(at - side / 2, KEY_Y - side / 2, side, side)[:2],
             side / width, side / height, facecolor="none", edgecolor=AXIS,
             linewidth=.7))
-        label = f"FDR {sign} {fdr}"
         text(at + KEY_GAP, KEY_Y + 2.4, label)
         at += KEY_GAP + text_width([label], TICK) + KEY_GAP
 
@@ -327,6 +339,9 @@ def main():
     parser.add_argument("perm")
     parser.add_argument("--out", required=True)
     parser.add_argument("--fdr", type=float, default=.05)
+    parser.add_argument("--min_score", type=float,
+                        help="a position is called only above this "
+                             "normalized score, besides FDR < --fdr")
     parser.add_argument("--score_column",
                         default="+".join(f"perm_{t}_score_minus_max_null"
                                          for t in TYPES),
@@ -375,7 +390,7 @@ def main():
                      f"columns, got {args.score_column}")
 
     table, xlabel = keep(scored(pd.read_csv(args.perm, sep="\t"), args.fdr,
-                                columns), args)
+                                columns, args.min_score), args)
     if table.empty:
         parser.error("no tRNA survives the filters")
 
@@ -422,14 +437,15 @@ def main():
 
     if bars:
         coverage_bars(bars, cover, table, rows, args.conditions)
-    key_band(fig, ax, scale, args.fdr)
+    key_band(fig, ax, scale, args.fdr, args.min_score)
     # the page size is set by the margins, and a tight bounding box would
     # change it
     fig.savefig(args.out)
     fig.savefig(os.path.splitext(args.out)[0] + ".png", dpi=150)
     called = int(table.called.sum())
     print(f"wrote {args.out}: {len(trnas)} tRNAs, {len(positions)} positions, "
-          f"{called:,} of {len(table):,} called at FDR < {args.fdr}")
+          f"{called:,} of {len(table):,} called at "
+          f"{size_labels(args.fdr, args.min_score)[1]}")
 
 
 if __name__ == "__main__":
