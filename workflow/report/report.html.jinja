@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>QutRNA2 report</title>
+<title>{{ name }} - QutRNA2 report</title>
 <style>
   body { font-family: system-ui, sans-serif; line-height: 1.5; margin: 0 auto;
          max-width: 1600px; padding: 1.5rem 1rem 4rem; color: #1a1a1a; }
@@ -56,7 +56,7 @@
 </head>
 <body>
 
-<h1>QutRNA2 report</h1>
+<h1>QutRNA2 report: {{ name }}</h1>
 
 <nav role="tablist">
   <button role="tab" aria-controls="overview" aria-selected="true">Overview</button>
@@ -113,42 +113,44 @@
 
 <section id="results" role="tabpanel" hidden>
   {% set contrasts = namespace(pairs=[]) %}
-  {% for cond1, by_cond2 in (png.get("heatmap") or {}).items() %}
-  {% for cond2, by_plot in by_cond2.items() %}
-  {% set contrasts.pairs = contrasts.pairs + [(cond1, cond2, by_plot)] %}
+  {% for cond1, by_cond2 in png.normalized.items() %}
+  {% for cond2 in by_cond2 %}
+  {% set contrasts.pairs = contrasts.pairs + [(cond1, cond2)] %}
   {% endfor %}
   {% endfor %}
 
   <nav class="subtabs" role="tablist">
-    {% for cond1, cond2, _ in contrasts.pairs %}
+    {% for cond1, cond2 in contrasts.pairs %}
     <button role="tab" aria-controls="contrast-{{ loop.index }}"
             aria-selected="{{ 'true' if loop.first else 'false' }}">{{ cond1 }} vs {{ cond2 }}</button>
     {% endfor %}
   </nav>
 
-  {# bam~final only, and the coverage variant; the rest are listed under Files #}
-  {% for cond1, cond2, by_plot in contrasts.pairs %}
+  {# bam~final only. The rest are listed under Files, with subsampled heatmaps for entries with subsampled: true #}
+  {% for cond1, cond2 in contrasts.pairs %}
   <div id="contrast-{{ loop.index }}" role="tabpanel" {{ "" if loop.first else "hidden" }}>
-    {% for plot_id, by_bam in by_plot.items() %}
-    {% set covs = namespace(items=[]) %}
-    {% for stem, path in (by_bam.get("final") or {}).items() if stem.endswith("_cov") %}
-    {% set covs.items = covs.items + [(stem, path)] %}
-    {% endfor %}
-    {% if covs.items %}
-    <details class="plot">
-      <summary>{{ plot_id }}{% if covs.items | length > 1 %} ({{ covs.items | length }}){% endif %}</summary>
-      {% for stem, path in covs.items %}
+    {% set normalized = png.normalized[cond1][cond2] %}
+    <details class="plot" open>
+      <summary>Normalized score of mismatches and indels, all tRNAs</summary>
       <figure>
         <figcaption>
-          Heatmap plot with coverage{% if stem != "heatmap_cov" %},
-          {{ stem[:-4] | replace("heatmap_", "") | replace("_", " ") }}{% endif %} :
+          Normalized score of mismatches and indels, permutation test :
+          <span class="pdf">{{ normalized | pdf }}</span>
+        </figcaption>
+        {{ normalized | embed }}
+      </figure>
+    </details>
+    {% for plot_id, path in (((png.get("normalized_sets") or {}).get(cond1) or {}).get(cond2) or {}).items() %}
+    <details class="plot">
+      <summary>{{ plot_id }}: {{ heatmap_labels.get(plot_id, "") }}</summary>
+      <figure>
+        <figcaption>
+          {{ heatmap_labels.get(plot_id, "") }}, permutation test :
           <span class="pdf">{{ path | pdf }}</span>
         </figcaption>
         {{ path | embed }}
       </figure>
-      {% endfor %}
     </details>
-    {% endif %}
     {% endfor %}
   </div>
   {% endfor %}

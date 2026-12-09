@@ -3,13 +3,14 @@ jobs: 25
 slurm_account:
 default-resources:
   mem_mb: 6000
-  slurm_partition: general
+  slurm_partition: small
   cpus_per_task: 1
 set-threads:
   filter_multimapper: 2
   parasail_map: 8
   parasail_gpu_assisted: 10
   jacusa2_run: 14
+  jacusa2_permutation: 14
   parasail_gpu_assisted_postprocess: 4
   samtools_bam_index: 2
   samtools_merge: 2

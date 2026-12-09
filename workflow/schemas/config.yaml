@@ -7,6 +7,9 @@ properties:
   pepfile:
     type: string
     description: Sample description
+  name:
+    type: string
+    description: name of the run in the report title. Default the run directory's folder name
   include:
     type: object
     properties:
@@ -121,6 +124,31 @@ properties:
       min_cov:
         type: integer
         default: 10
+      fdr:
+        type: number
+        description: FDR below which a site is called on the normalized heatmap
+        default: 0.05
+      permutation:
+        type: object
+        description: Settings of the permutation test in add_permutation_scores.py
+        properties:
+          seed:
+            type: integer
+            description: Seed of the random permutations
+            default: 42
+          min_permutations:
+            type: integer
+            description: Permutations drawn for every site. A site with at most this many possible read splits gets an exact p instead, and score_minus_max_null subtracts the highest of this many permuted scores
+            default: 1000
+          min_higher_scoring:
+            type: integer
+            description: Draw permutations for a site until this many score at or above its observed score, up to max_permutations
+            default: 10
+          max_permutations:
+            type: integer
+            description: The most permutations a site gets. Its smallest possible p is 1 / (max_permutations + 1)
+            default: 100000
+        default: {}
     default: {}
   cmalign:
     type: object
@@ -242,6 +270,18 @@ properties:
           required:
             - id
             - opts
+      all_trnas:
+        description: the normalized heatmap over all tRNAs, drawn for every contrast. opts, coverage_split and norm_score as in a heatmap entry
+        type: object
+        default: {}
+        properties:
+          opts:
+            type: string
+          coverage_split:
+            type: boolean
+            default: false
+          norm_score:
+            type: string
       heatmap:
         type: array
         default: []
@@ -254,8 +294,21 @@ properties:
               type: string
             group:
               type: string
-              enum: ["amino_acid", "anti_codon", "amnio_acid,anti_codon"]
+              enum: ["amino_acid", "anti_codon", "amino_acid,anti_codon"]
+            norm_score:
+              description: perm_<type>_score_minus_max_null columns of permutation.tsv, joined by +
+              type: string
+              default: "perm_mismatch_score_minus_max_null+perm_deletion_score_minus_max_null+perm_insertion_score_minus_max_null"
+            coverage_split:
+              description: blocks of tRNAs by median coverage, as in the target sheets. group is ignored when set
+              type: boolean
+              default: false
+            subsampled:
+              description: the subsampling normalized score is also drawn, by plot_heatmap.R, and listed under Files in the report
+              type: boolean
+              default: false
             score:
+              description: the subsampling normalized score, used with subsampled
               type: string
               default: "MDI_subsampled::norm_mismatch_score_subsampled+norm_deletion_score_subsampled+norm_insertion_score_subsampled"
             harmonize_scaling:

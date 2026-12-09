@@ -45,10 +45,33 @@ def _report_create_params(wildcards):
     cond1, cond2 = contrast["cond1"], contrast["cond2"]
     targets.extend(expand("results/plots/scores/cond1~{cond1}/cond2~{cond2}/{plot_id}/bam~{bam_type}/files.tsv",
       cond1=cond1, cond2=cond2,
-      plot_id=[plot["id"] for plot in heatmap_plots(cond1, cond2)],
+      plot_id=[plot["id"] for plot in subsampled_plots(cond1, cond2)],
       bam_type=bam_types))
+  targets.extend(flatten_dict(get_normalized_heatmaps()))
+  targets.extend(flatten_dict(get_normalized_set_heatmaps()))
 
   return targets
+
+
+def get_normalized_heatmaps():
+  """bam~final normalized heatmap png per contrast, as {cond1: {cond2: path}}."""
+  plots = {}
+  for contrast in pep.config["qutrna2"]["contrasts"]:
+    cond1, cond2 = contrast["cond1"], contrast["cond2"]
+    plots.setdefault(cond1, {})[cond2] = \
+      f"results/plots/normalized/cond1~{cond1}/cond2~{cond2}/bam~final/normalized_heatmap.png"
+  return plots
+
+
+def get_normalized_set_heatmaps():
+  """bam~final normalized heatmap png per contrast and plots.heatmap entry."""
+  plots = {}
+  for contrast in pep.config["qutrna2"]["contrasts"]:
+    cond1, cond2 = contrast["cond1"], contrast["cond2"]
+    for plot in heatmap_plots(cond1, cond2):
+      plots.setdefault(cond1, {}).setdefault(cond2, {})[plot["id"]] = \
+        f"results/plots/normalized/cond1~{cond1}/cond2~{cond2}/{plot['id']}/bam~final/normalized_heatmap.png"
+  return plots
 
 rule report_create_params:
   input: _report_create_params
@@ -61,6 +84,7 @@ rule report_create_params:
       "pep_str": yaml.dump(pep.to_dict()),
       "basedir": workflow.basedir,
       "workdir": os.getcwd(),
+      "name": config.get("name") or os.path.basename(os.getcwd()),
       "configfiles": [str(f) for f in workflow.configfiles],
       "pepfile": config["pepfile"],
       "filters_applied": FILTERS_APPLIED,
@@ -78,6 +102,15 @@ rule report_create_params:
         versions["qutrna2"] += f" ({rev}{'+dirty' if _git('status', '--porcelain') else ''})"
     d["png"] = get_read_feature_plots("png")
     d["png"]["heatmap"] = get_heatmap_plots("png")
+    d["png"]["normalized"] = get_normalized_heatmaps()
+    d["png"]["normalized_sets"] = get_normalized_set_heatmaps()
+
+    # the plot id is the user's own name. Score and tRNAs are given in the heading
+    d["heatmap_labels"] = {}
+    for plot in config["plots"].get("heatmap", []):
+      trnas = heatmap_opt(plot, "--trnas")
+      d["heatmap_labels"][plot["id"]] = f"Normalized score, {norm_score_label(plot)}, " + \
+        (f"tRNAs matching {trnas}" if trnas else "all tRNAs")
 
     bam_types = ["final"]
     if config["call_filtered"]:
@@ -89,6 +122,9 @@ rule report_create_params:
       "bam": sorted(expand("results/bam/final/{sample}.sorted.bam", sample=SAMPLES)),
       "scores": sorted(
         f"results/jacusa2/cond1~{c['cond1']}/cond2~{c['cond2']}/bam~{b}/{SCORES}"
+        for c in pep.config["qutrna2"]["contrasts"] for b in bam_types),
+      "permutation": sorted(
+        f"results/jacusa2/cond1~{c['cond1']}/cond2~{c['cond2']}/bam~{b}/permutation.tsv"
         for c in pep.config["qutrna2"]["contrasts"] for b in bam_types),
       "plots": sorted(flatten_dict(d["png"])),
     }

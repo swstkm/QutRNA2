@@ -22,7 +22,8 @@ def _jacusa2_input(cond_i, suffix=""):
     tbl = pep.sample_table.set_index("condition")
     samples = tbl.loc[condition, "sample_name"]
     if not isinstance(samples, str):
-      samples = samples.to_list()
+      # fixed order: replicate order moves the score and permutation draws
+      samples = sorted(set(samples))
     else:
       samples = [samples, ]
 
@@ -50,7 +51,9 @@ rule jacusa2_run:
           min_cov=config["jacusa2"]["min_cov"],
           bam1=lambda wildcards,input: ",".join(input.bam1),
           bam2=lambda wildcards,input: ",".join(input.bam2)
-  threads: 1
+  # threads move only the subsampled columns (JACUSA2 seeding bug); score and
+  # the permutation are unchanged
+  threads: lambda wildcards: workflow.cores
   shell: """
     {params.jar} call-2 \
         -R {input.ref} \
@@ -69,7 +72,10 @@ rule jacusa2_run:
 ################################################################################
 def _jacusa_add_scores():
   plots = sorted(config["plots"].get("heatmap", []), key = lambda item: item["id"])
-  scores = sorted({plot.get("score", DEFAULT_SCORE) for plot in plots})
+  # subsampled columns are computed only for subsampled heatmaps. The table is
+  # required for the Sprinzl labels of the normalized heatmaps
+  scores = sorted({plot.get("score", DEFAULT_SCORE) for plot in plots if plot.get("subsampled")}) \
+    or ["MDI::mismatch_score+deletion_score+insertion_score"]
 
   return "-s " + ",".join(scores)
 
@@ -82,6 +88,27 @@ rule jacusa2_add_scores:
   params: stats=_jacusa_add_scores()
   shell: """
     Rscript {workflow.basedir:q}/scripts/add_scores.R {params.stats} -o {output:q} {input.jacusa2:q} 2> {log:q}
+  """
+
+
+rule jacusa2_permutation:
+  input: "results/jacusa2/cond1~{COND1}/cond2~{COND2}/bam~{bam_type}/JACUSA2.out"
+  output: "results/jacusa2/cond1~{COND1}/cond2~{COND2}/bam~{bam_type}/permutation.tsv"
+  conda: "qutrna2"
+  log: "logs/jacusa2/permutation/cond1~{COND1}/cond2~{COND2}/bam~{bam_type}.log"
+  benchmark: repeat("benchmarks/jacusa2/permutation/cond1~{COND1}/cond2~{COND2}/bam~{bam_type}.txt", config.get("_benchmark_repeats", 1))
+  # a callable, evaluated per job. --unlock is then accepted without --cores
+  threads: lambda wildcards: workflow.cores
+  params: permutation=config["jacusa2"]["permutation"]
+  shell: """
+    python {workflow.basedir:q}/scripts/add_permutation_scores.py \
+        --seed {params.permutation[seed]} \
+        --min-permutations {params.permutation[min_permutations]} \
+        --min-higher-scoring {params.permutation[min_higher_scoring]} \
+        --max-permutations {params.permutation[max_permutations]} \
+        --processes {threads} \
+        -o {output:q} \
+        {input:q} > {log:q} 2>&1
   """
 
 
@@ -122,7 +149,8 @@ def _input_jacusa2_max_scores(_):
 
 
 def _params_config_scores():
-  scores = [plot.get("score", DEFAULT_SCORE) for plot in config["plots"].get("heatmap", [])]
+  scores = [plot.get("score", DEFAULT_SCORE) for plot in config["plots"].get("heatmap", [])
+            if plot.get("subsampled")]
 
   return sorted(list(set([score.split("::")[0] for score in scores])))
 
