@@ -91,10 +91,27 @@ def test_min_score_shrinks_tiles_at_or_below_it():
         False, False, False, True]
 
 
+def test_min_score_per_trna_applies_each_trnas_bound():
+    """A dict min_score bounds each contig by its own value; a contig
+    without one keeps its FDR call."""
+    table = pd.DataFrame({"contig": ["A", "A", "B", "C"],
+                          "start": [0, 1, 0, 0],
+                          "perm_mismatch_score_minus_max_null": [3., 9., 3., 3.],
+                          "perm_mismatch_fdr": [.01, .01, .01, .01],
+                          "bases11": "10,0,0,0", "deletions11": 0,
+                          "bases21": "10,0,0,0", "deletions21": 0})
+    columns = ["perm_mismatch_score_minus_max_null"]
+    assert heatmap.scored(table, .05, columns, {"A": 5., "B": 2.}).called.tolist() == [
+        False, True, True, True]
+
+
 def test_size_labels_name_both_conditions_with_min_score():
     assert heatmap.size_labels(.05) == ("FDR >= 0.05", "FDR < 0.05")
     assert heatmap.size_labels(.05, 8.5) == (
         "FDR >= 0.05 or score <= 8.5", "FDR < 0.05 and score > 8.5")
+    assert heatmap.size_labels(.05, "its tRNA's bound") == (
+        "FDR >= 0.05 or score <= its tRNA's bound",
+        "FDR < 0.05 and score > its tRNA's bound")
 
 
 def test_gap_row_precedes_every_label_but_the_first():

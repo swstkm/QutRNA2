@@ -8,8 +8,8 @@ env:     python3 with numpy, pandas, matplotlib
 notes:   tile colour: the sum of the --score_column columns, each the observed
          score minus the highest permutation score. tile size: whether the
          lowest FDR of those error types is below --fdr and, with
-         --min_score, the colour score above it. a position outside the tRNA
-         is grey. --group or --coverage_split stack tRNAs in labelled blocks
+         --min_score or --min_scores, the colour score above it. grey: outside
+         the tRNA. --group or --coverage_split stack tRNAs in labelled blocks
 """
 import os
 import re
@@ -63,16 +63,19 @@ def scored(table, fdr, columns, min_score=None):
     """Add the normalized score and whether the position is called.
 
     A position is called when its lowest FDR is below fdr and, with
-    min_score set, its normalized score is above min_score. columns are
-    perm_<type>_score_minus_max_null names. Raises KeyError for a column the
-    table lacks.
+    min_score set, its normalized score is above min_score. min_score is a
+    number, or a dict of contig to number where a contig without one keeps
+    its FDR call. columns are perm_<type>_score_minus_max_null names. Raises
+    KeyError for a column the table lacks.
     """
     margins = table[columns]
     # the FDR of a score column is that of the same error type
     rates = table[[SCORE.sub(r"perm_\1_fdr", c) for c in columns]]
     called = rates.min(axis=1) < fdr
     if min_score is not None:
-        called &= margins.sum(axis=1) > min_score
+        limit = table.contig.map(min_score) if isinstance(min_score, dict) else min_score
+        # a NaN limit compares False, so its FDR call stands
+        called &= ~(margins.sum(axis=1) <= limit)
     return table.assign(norm_score=margins.sum(axis=1),
                         called=called,
                         position=table.start + 1,
@@ -291,11 +294,13 @@ def coverage_bars(bars, spans, table, rows, conditions):
 
 
 def size_labels(fdr, min_score=None):
-    """Labels of the small and the large tile."""
+    """Labels of the small and the large tile. min_score is a number, or
+    the name of a per-tRNA bound as text."""
     if min_score is None:
         return f"FDR >= {fdr}", f"FDR < {fdr}"
-    return (f"FDR >= {fdr} or score <= {min_score:g}",
-            f"FDR < {fdr} and score > {min_score:g}")
+    bound = min_score if isinstance(min_score, str) else f"{min_score:g}"
+    return (f"FDR >= {fdr} or score <= {bound}",
+            f"FDR < {fdr} and score > {bound}")
 
 
 def key_band(fig, ax, scale, fdr, min_score=None):
@@ -333,15 +338,31 @@ def key_band(fig, ax, scale, fdr, min_score=None):
         at += KEY_GAP + text_width([label], TICK) + KEY_GAP
 
 
+def bound(args):
+    """The score bound for scored() and its name for the key: --min_score
+    twice, or the --min_scores table as a dict and --min_score_label."""
+    if not args.min_scores:
+        return args.min_score, args.min_score
+    bounds = pd.read_csv(args.min_scores, sep="\t")
+    return dict(zip(bounds.contig, bounds.min_score)), args.min_score_label
+
+
 def main():
     parser = ArgumentParser(description=__doc__,
                             formatter_class=RawDescriptionHelpFormatter)
     parser.add_argument("perm")
     parser.add_argument("--out", required=True)
     parser.add_argument("--fdr", type=float, default=.05)
-    parser.add_argument("--min_score", type=float,
+    bounds = parser.add_mutually_exclusive_group()
+    bounds.add_argument("--min_score", type=float,
                         help="a position is called only above this "
                              "normalized score, besides FDR < --fdr")
+    bounds.add_argument("--min_scores",
+                        help="tsv with columns contig and min_score: "
+                             "--min_score per tRNA. a tRNA without a row "
+                             "keeps its FDR call")
+    parser.add_argument("--min_score_label", default="the tRNA's min_score",
+                        help="how the key names the --min_scores bound")
     parser.add_argument("--score_column",
                         default="+".join(f"perm_{t}_score_minus_max_null"
                                          for t in TYPES),
@@ -389,8 +410,10 @@ def main():
         parser.error(f"--score_column takes perm_<type>_score_minus_max_null "
                      f"columns, got {args.score_column}")
 
+    min_score, key = bound(args)
+
     table, xlabel = keep(scored(pd.read_csv(args.perm, sep="\t"), args.fdr,
-                                columns, args.min_score), args)
+                                columns, min_score), args)
     if table.empty:
         parser.error("no tRNA survives the filters")
 
@@ -437,7 +460,7 @@ def main():
 
     if bars:
         coverage_bars(bars, cover, table, rows, args.conditions)
-    key_band(fig, ax, scale, args.fdr, args.min_score)
+    key_band(fig, ax, scale, args.fdr, key)
     # the page size is set by the margins, and a tight bounding box would
     # change it
     fig.savefig(args.out)
@@ -445,7 +468,7 @@ def main():
     called = int(table.called.sum())
     print(f"wrote {args.out}: {len(trnas)} tRNAs, {len(positions)} positions, "
           f"{called:,} of {len(table):,} called at "
-          f"{size_labels(args.fdr, args.min_score)[1]}")
+          f"{size_labels(args.fdr, key)[1]}")
 
 
 if __name__ == "__main__":
